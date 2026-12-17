@@ -38,25 +38,25 @@ def split_gap(runs: pd.DataFrame) -> None:
 
 
 def open_set(runs: pd.DataFrame) -> None:
+    """Open-set score (geometric mean of BAKS and BAUS), frozen vs ArcFace."""
     r = runs[runs["mode"] == np.where(runs.species == "lynx", "random", "time")]
-    m = r.groupby(["species", "backbone", "method"])[["BAKS", "BAUS"]].mean().reset_index()
+    m = r.groupby(["species", "backbone", "method"]).geo_mean.agg(["mean", "std"]).reset_index()
     species = ["lynx", "salamander", "sea_turtle"]
+    backbones = ["dinov2_s", "dinov2_b", "megadesc_t"]
     fig, axes = plt.subplots(1, 3, figsize=(10, 3.2), sharey=True)
+    x = np.arange(len(backbones))
     for ax, sp in zip(axes, species):
-        mm = m[m.species == sp]
-        for _, row in mm.iterrows():
-            ax.scatter(row.BAUS, row.BAKS, s=60, color=COL[row.method],
-                       marker="o" if row.backbone.startswith("dinov2") else "s")
-            ax.annotate(row.backbone, (row.BAUS, row.BAKS), fontsize=7, xytext=(4, 3), textcoords="offset points")
-        ax.set_title(sp)
-        ax.set_xlabel("BAUS: new animals flagged as new")
-        ax.set_xlim(0, 1)
-        ax.set_ylim(0, 1)
+        for k, meth in enumerate(("frozen", "arcface")):
+            mm = m[(m.species == sp) & (m.method == meth)].set_index("backbone").reindex(backbones)
+            ax.bar(x + (k - 0.5) * 0.38, mm["mean"], 0.38, yerr=mm["std"], color=COL[meth], label=meth, capsize=2)
+        ax.set_xticks(x, backbones, fontsize=8)
+        ax.set_title(sp, fontsize=10)
+        ax.set_ylim(0, 0.8)
         ax.spines[["top", "right"]].set_visible(False)
-    axes[0].set_ylabel("BAKS: known animals matched correctly")
-    handles = [plt.Line2D([], [], marker="o", ls="", color=c, label=k) for k, c in COL.items()]
-    axes[-1].legend(handles=handles, frameon=False, fontsize=8)
-    fig.suptitle("Open-set trade-off at the validation-tuned threshold (time split; lynx: random)", fontsize=10)
+    axes[0].set_ylabel("open-set score  sqrt(BAKS x BAUS)")
+    axes[-1].legend(frameon=False, fontsize=8)
+    fig.suptitle("Open-set re-ID at a threshold tuned on separate validation animals "
+                 "(time split; lynx: random)", fontsize=10)
     plt.tight_layout()
     plt.savefig(FIG / "open_set.png", dpi=130)
 

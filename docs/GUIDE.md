@@ -83,7 +83,7 @@ We use the public AnimalCLEF 2026 training data for three species:
 |---|---|---|---|
 | Eurasian lynx | 2,957 | 77 | camera traps, background already removed |
 | Fire salamander | 1,388 | 587 | hand-held photos, many animals seen only once |
-| Loggerhead sea turtle | 8,729 | 438 | underwater photos of the head, 2010–2021 |
+| Loggerhead sea turtle | 8,729 | 438 | underwater photos of the head, 2010–2022 |
 
 For each species we split **individuals** into three groups: *known* (in the
 gallery), *unknown-validation* (only used to tune the threshold) and
@@ -160,13 +160,23 @@ We test it **without any labels or boxes**:
 Step 3 is needed because of a subtle point: in a Vision Transformer every token
 attends to every other token, so a "background" token can still contain
 information about the animal. Our lynx images already have a black background,
-and yet the background *tokens* still identify the lynx surprisingly well; that
-is information leaking through attention, not real background. Only the pixel
-test removes the animal for real.
+and yet the background *tokens* still identify the lynx 47% of the time; that
+is information leaking through attention, not real background. When we grey out
+the lynx pixels instead, accuracy falls to 15% (mostly from the silhouette).
 
-> **One sentence:** we built label-free foreground masks from DINOv2 and showed that
-> background tokens still leak animal identity through attention, so shortcut
-> tests must mask pixels, not tokens.
+What we found with the pixel test:
+
+* **Sea turtles:** with the turtle hidden, the water and seagrass alone still pick
+  the right turtle 12% of the time (time split) and 22% (random split), against a
+  chance level of 0.5%.
+* **Salamanders:** the background (rock, moss, the photographer's hand) is almost as
+  informative as the animal itself (9% vs 11%).
+* The effect is stronger with random splits, because the same dive or the same rock
+  appears in both gallery and query.
+
+> **One sentence:** with label-free DINOv2 masks we showed that backgrounds alone
+> re-identify turtles and salamanders far above chance, and that shortcut tests in
+> ViTs must mask pixels, because background tokens leak animal information.
 
 ## 8. Explaining a single match: occlusion maps
 
@@ -200,3 +210,53 @@ markings (spots, scales), not on hands, water or rocks.
 | ArcFace | a loss that adds an angular margin between classes |
 | AUROC | threshold-free score for separating two groups (0.5 = chance) |
 | data leakage | test data that is too similar to training data, inflating scores |
+
+## 11. The project in 60 seconds (practise saying this out loud)
+
+> "I built an open-set re-identification benchmark on three species from the public
+> AnimalCLEF data: lynx, fire salamanders and sea turtles. I compared frozen DINOv2
+> and MegaDescriptor features, with and without a small ArcFace head, and evaluated
+> both naming known animals and flagging new ones, with the threshold tuned on
+> separate animals. Three things stood out. First, random splits overstate accuracy:
+> a time-aware split halves salamander accuracy. Second, a one-layer ArcFace head on
+> self-supervised DINOv2 features gives large gains on a CPU, and DINOv2 beats the
+> animal-specific MegaDescriptor on species it was not tuned for. Third, using
+> label-free masks from DINOv2, I showed that backgrounds alone re-identify turtles
+> and salamanders far above chance, which links to the lab's PanAf-FGBG work, and
+> that in transformers you have to mask pixels, not tokens, to test this."
+
+## 12. Questions you may be asked, with short answers
+
+**Why not just train a classifier over all individuals?**
+Because new individuals keep appearing. A classifier has a fixed set of classes;
+retrieval with a gallery can add a new animal by adding its photo.
+
+**Why is open-set accuracy so much lower than top-1?**
+Because one similarity threshold must serve all animals. Some known animals look
+different between encounters (light, angle, growth), so their best match falls
+below the threshold and they are wrongly called "new".
+
+**Why did ArcFace help so much on turtles but little on salamanders?**
+Turtles have many photos per individual in the gallery (about 10), so the head
+learns a good metric. Most salamanders have one or two photos, which gives ArcFace
+very little to learn from.
+
+**Why do you trust the time split more?**
+It matches deployment: you build the gallery from past surveys and identify
+animals in new ones. Random splits put near-duplicate frames of one encounter on
+both sides.
+
+**How would you remove the background shortcut?**
+Mask or replace backgrounds during training (for example paste the animal onto
+backgrounds from other sites), add a penalty when the background-only embedding
+can predict identity, or normalise features per camera site, similar to the
+latent-space normalisation in PanAf-FGBG.
+
+**What would you do with a GPU and more time?**
+Fine-tune the backbone with ArcFace at higher resolution, test on video by pooling
+over frames, and try vision-language descriptions of markings (as in the lab's
+tiger "dermatoglyphic" text work) for more explainable matches.
+
+**What are the weaknesses of your study?**
+Low resolution, only a linear head, coarse masks, three seeds, and MegaDescriptor
+has already seen the sea turtle data.
